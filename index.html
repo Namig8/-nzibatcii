@@ -426,6 +426,24 @@
     const SESSIONS_MAP_KEY = "imtahan_25122026_v1_sessions";
     const RESULTS_STORE_KEY = "imtahan_25122026_v1_results";
     const DB_PATH = "exam_results_25122026";
+    const LEGACY_STORAGE_KEYS = [
+      "imtahan_25122026_v1_state",
+      "imtahan_state",
+      "exam_state"
+    ];
+    const LEGACY_RESULTS_KEYS = [
+      "imtahan_25122026_v1_results",
+      "imtahan_results",
+      "exam_results_store"
+    ];
+    const LEGACY_SESSIONS_KEYS = [
+      "imtahan_25122026_v1_sessions",
+      "imtahan_sessions"
+    ];
+    const READ_DB_PATHS = [
+      "exam_results_25122026",
+      "exam_results"
+    ];
 
     const QUESTIONS = [
       {
@@ -1630,13 +1648,65 @@
       } catch (e) {}
     }
 
-    function loadResultsFromLocalStore() {
+    function harvestLegacyResultsToStore() {
       try {
-        const raw = localStorage.getItem(RESULTS_STORE_KEY);
-        return raw ? JSON.parse(raw) : {};
+        const store = {};
+        const keys = [RESULTS_STORE_KEY, ...LEGACY_RESULTS_KEYS];
+        for (const k of keys) {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((rec, i) => {
+              if (rec && typeof rec === "object") {
+                const id = rec.attemptId || ("legacy_" + k + "_" + i);
+                store[id] = { attemptId: id, ...rec };
+              }
+            });
+          } else if (parsed && typeof parsed === "object") {
+            for (const [id, rec] of Object.entries(parsed)) {
+              if (rec && typeof rec === "object") {
+                const keyId = rec.attemptId || id;
+                store[keyId] = { attemptId: keyId, ...rec };
+              }
+            }
+          }
+        }
+        // Also harvest any submitted lastReport from state & sessions maps
+        const stateKeys = [STORAGE_KEY, ...LEGACY_STORAGE_KEYS];
+        for (const sk of stateKeys) {
+          const raw = localStorage.getItem(sk);
+          if (!raw) continue;
+          const st = JSON.parse(raw);
+          if (st && st.lastReport && typeof st.lastReport === "object") {
+            const rep = st.lastReport;
+            const id = rep.attemptId || st.attemptId || ("state_" + sk);
+            store[id] = { attemptId: id, ...rep };
+          }
+        }
+        for (const mk of [SESSIONS_MAP_KEY, ...LEGACY_SESSIONS_KEYS]) {
+          const raw = localStorage.getItem(mk);
+          if (!raw) continue;
+          const map = JSON.parse(raw);
+          if (map && typeof map === "object") {
+            for (const [k, sess] of Object.entries(map)) {
+              if (sess && sess.lastReport && typeof sess.lastReport === "object") {
+                const rep = sess.lastReport;
+                const id = rep.attemptId || sess.attemptId || ("sess_" + k);
+                store[id] = { attemptId: id, ...rep };
+              }
+            }
+          }
+        }
+        localStorage.setItem(RESULTS_STORE_KEY, JSON.stringify(store));
+        return store;
       } catch (e) {
         return {};
       }
+    }
+
+    function loadResultsFromLocalStore() {
+      return harvestLegacyResultsToStore();
     }
 
     function updateSyncBadge() {
@@ -2039,6 +2109,50 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
+
+    function normalizePayload(report) {
+      const attemptId = String(report.attemptId || createAttemptId());
+      return {
+        attemptId,
+        timestamp: report.timestamp || new Date().toLocaleString("az-AZ"),
+        name: String(report.name || state.studentName || "Adsız").trim() || "Adsız",
+        correctCount: Number(report.correctCount || 0),
+        wrongCount: Number(report.wrongCount || 0),
+        blankCount: Number(report.blankCount || 0),
+        total: Number(report.total || QUESTIONS.length),
+        percent: String(report.percent ?? "0.0"),
+        timeSpent: String(report.timeSpent || "-"),
+        autoSubmittedByTimeout: Boolean(report.autoSubmittedByTimeout),
+        details: Array.isArray(report.details) ? report.details : []
+      };
+    }
+
+    function syncAllLocalResultsToFirebase() {
+      if (!db || !navigator.onLine) return Promise.resolve();
+      const store = loadResultsFromLocalStore();
+      const records = Object.values(store || {});
+      if (!records.length) return Promise.resolve();
+
+      const tasks = records.map((rec) => {
+        const payload = normalizePayload(rec);
+        const primaryWrite = db.ref(DB_PATH + "/" + payload.attemptId).set(payload);
+        const legacyWrite = db.ref("exam_results/" + payload.attemptId).set(payload).catch(() => {});
+        return Promise.all([primaryWrite, legacyWrite]);
+      });
+
+      return Promise.allSettled(tasks).then((results) => {
+        const anyFailed = results.some((r) => r.status === "rejected");
+        if (!anyFailed) {
+          lastFirebaseError = "";
+          if (state.pendingCloudSync) {
+            state.pendingCloudSync = false;
+            saveLocalState();
+          }
+        }
+        updateSyncBadge();
+      });
+    }
+
     function pushReportToFirebase(report) {
       if (!report || !report.attemptId) return;
       report.name = String(report.name || state.studentName || "Adsız").trim() || "Adsız";
@@ -2077,8 +2191,10 @@
         details: Array.isArray(report.details) ? report.details : []
       };
 
-      db.ref(DB_PATH + "/" + payload.attemptId)
-        .set(payload)
+      Promise.all([
+        db.ref(DB_PATH + "/" + payload.attemptId).set(payload),
+        db.ref("exam_results/" + payload.attemptId).set(payload).catch(() => {})
+      ])
         .then(() => {
           lastFirebaseError = "";
           if (state.lastReport && state.lastReport.attemptId === payload.attemptId) {
@@ -2090,6 +2206,7 @@
             syncBox.textContent = "✔ Nəticə Firebase database-ə göndərildi (Admin panelində görünəcək).";
             syncBox.classList.remove("hidden");
           }
+          syncAllLocalResultsToFirebase();
           if (adminUnlocked) loadAdminResults();
         })
         .catch((err) => {
@@ -2276,16 +2393,32 @@
         return;
       }
 
-      db.ref(DB_PATH).once("value")
-        .then((snap) => {
+      Promise.all(
+        READ_DB_PATHS.map((p) => db.ref(p).once("value").catch(() => null))
+      )
+        .then((snaps) => {
           lastFirebaseError = "";
           updateSyncBadge();
-          const val = snap && snap.exists() ? snap.val() : {};
-          adminRecordsCache = mergeAllRecords(val);
+          let combined = {};
+          for (const snap of snaps) {
+            if (snap && snap.exists()) {
+              const v = snap.val();
+              if (v && typeof v === "object") {
+                for (const [id, rec] of Object.entries(v)) {
+                  if (rec && typeof rec === "object") {
+                    const keyId = rec.attemptId || id;
+                    combined[keyId] = { attemptId: keyId, ...rec };
+                  }
+                }
+              }
+            }
+          }
+          adminRecordsCache = mergeAllRecords(combined);
           renderAdminTable(adminRecordsCache);
           if (infoEl) {
             infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (Firebase bağlıdır)`;
           }
+          syncAllLocalResultsToFirebase();
         })
         .catch((err) => {
           const code = (err && (err.code || err.message)) ? String(err.code || err.message) : "PERMISSION_DENIED";
@@ -2457,6 +2590,10 @@
 
     // Başlanğıc bərpa
     updateSyncBadge();
+    harvestLegacyResultsToStore();
+    if (navigator.onLine) {
+      syncAllLocalResultsToFirebase();
+    }
     if (state.pendingCloudSync && state.lastReport && navigator.onLine) {
       pushReportToFirebase(state.lastReport);
     }
