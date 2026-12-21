@@ -599,8 +599,7 @@
       },
       {
             "id": 18,
-            "q": "Şəbəkə təhlükəsizliyi – Firewall
-Müəssisənin lokal şəbəkəsinə daxil olan və oradan çıxan trafikə müəyyən edilmiş qaydalar əsasında nəzarət etmək, icazəsiz bağlantıları bloklamaq üçün hansı texnologiyadan istifadə olunur?",
+            "q": "Şəbəkə təhlükəsizliyi – Firewall\nMüəssisənin lokal şəbəkəsinə daxil olan və oradan çıxan trafikə müəyyən edilmiş qaydalar əsasında nəzarət etmək, icazəsiz bağlantıları bloklamaq üçün hansı texnologiyadan istifadə olunur?",
             "o": [
                   "Firewall – şəbəkə trafikini təhlükəsizlik qaydalarına əsasən filtrləyir.",
                   "DHCP – icazəsiz şəbəkə trafikini avtomatik şifrələyir.",
@@ -680,8 +679,7 @@ Müəssisənin lokal şəbəkəsinə daxil olan və oradan çıxan trafikə mü�
       },
       {
             "id": 26,
-            "q": "LAN şəbəkəsinin xüsusiyyətləri
-Bir müəssisənin eyni binasında yerləşən 40 kompüter, printer və server vahid şəbəkədə birləşdirilib. Bu şəbəkənin əsas xüsusiyyəti hansıdır?",
+            "q": "LAN şəbəkəsinin xüsusiyyətləri\nBir müəssisənin eyni binasında yerləşən 40 kompüter, printer və server vahid şəbəkədə birləşdirilib. Bu şəbəkənin əsas xüsusiyyəti hansıdır?",
             "o": [
                   "Məhdud coğrafi ərazidə qurulan və lokal resursların paylaşılmasını təmin edən LAN şəbəkəsidir.",
                   "Yalnız simsiz rabitə vasitəsilə işləyən qlobal şəbəkədir.",
@@ -1071,18 +1069,7 @@ Bir müəssisənin eyni binasında yerləşən 40 kompüter, printer və server 
       },
       {
             "id": 65,
-            "q": "Aşağıdakı İT terminlərini onların düzgün izahları ilə uyğunlaşdırın:	
-Terminlər: 1.Software
-2.Hardware
-3.Malware
-4.Firmware
-5.Middleware
-
-İzahlar: a)Proqramlar arasında əlaqə yaradan vasitəçi proqram
-b)Kompüterin fiziki qurğuları
-c)Zərərli proqram təminatı
-d)Proqram təminatı
-e)Avadanlığın işləməsini idarə edən daxili proqram",
+            "q": "Aşağıdakı İT terminlərini onların düzgün izahları ilə uyğunlaşdırın:\t\nTerminlər: 1.Software\n2.Hardware\n3.Malware\n4.Firmware\n5.Middleware\n\nİzahlar: a)Proqramlar arasında əlaqə yaradan vasitəçi proqram\nb)Kompüterin fiziki qurğuları\nc)Zərərli proqram təminatı\nd)Proqram təminatı\ne)Avadanlığın işləməsini idarə edən daxili proqram",
             "o": [
                   "1-d, 2-b, 3-c, 4-e, 5-a",
                   "1-b, 2-d, 3-e, 4-a, 5-c",
@@ -1658,16 +1645,12 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
         el.textContent = "Oflayn rejim — yerli yaddaş aktivdir";
         el.style.background = "#451a03";
         el.style.color = "#fcd34d";
-      } else if (lastFirebaseError) {
-        el.textContent = "Firebase xətası: " + lastFirebaseError;
-        el.style.background = "#450a0a";
-        el.style.color = "#fca5a5";
       } else if (state.pendingCloudSync) {
         el.textContent = "Buluda sinxronlaşdırılır...";
         el.style.background = "#172554";
         el.style.color = "#93c5fd";
       } else {
-        el.textContent = "Avtomatik yaddaş və Firebase aktivdir";
+        el.textContent = "Avtomatik yaddaş aktivdir";
         el.style.background = "#052e16";
         el.style.color = "#86efac";
       }
@@ -2053,7 +2036,6 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
 
     function pushReportToFirebase(report) {
       if (!report || !report.attemptId) return;
-      report.name = String(report.name || state.studentName || "Adsız").trim() || "Adsız";
       saveResultToLocalStore(report);
       if (!db) {
         lastFirebaseError = "Firebase bağlantısı qurulmayıb.";
@@ -2061,24 +2043,11 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
         saveLocalState();
         return;
       }
-      const payload = {
-        attemptId: report.attemptId,
-        timestamp: report.timestamp || new Date().toLocaleString("az-AZ"),
-        name: report.name,
-        correctCount: Number(report.correctCount || 0),
-        wrongCount: Number(report.wrongCount || 0),
-        blankCount: Number(report.blankCount || 0),
-        total: Number(report.total || QUESTIONS.length),
-        percent: String(report.percent ?? "0.0"),
-        timeSpent: String(report.timeSpent || "-"),
-        autoSubmittedByTimeout: Boolean(report.autoSubmittedByTimeout),
-        details: Array.isArray(report.details) ? report.details : []
-      };
-      db.ref(DB_PATH + "/" + payload.attemptId)
-        .set(payload)
+      db.ref(DB_PATH + "/" + report.attemptId)
+        .set(report)
         .then(() => {
           lastFirebaseError = "";
-          if (state.lastReport && state.lastReport.attemptId === payload.attemptId) {
+          if (state.lastReport && state.lastReport.attemptId === report.attemptId) {
             state.pendingCloudSync = false;
             saveLocalState();
           }
@@ -2086,13 +2055,9 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
         })
         .catch((err) => {
           lastFirebaseError = (err && (err.code || err.message)) ? String(err.code || err.message) : "Yazma xətası";
-          if (state.lastReport && state.lastReport.attemptId === payload.attemptId) {
+          if (state.lastReport && state.lastReport.attemptId === report.attemptId) {
             state.pendingCloudSync = true;
             saveLocalState();
-          }
-          if (adminUnlocked) {
-            const infoEl = document.getElementById("adminDbInfo");
-            if (infoEl) infoEl.textContent = "Firebase yazma xətası: " + lastFirebaseError;
           }
         });
     }
@@ -2226,7 +2191,7 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
     function logoutAdmin() {
       adminUnlocked = false;
       if (liveListenerRef && db) {
-        liveListenerRef.off("value");
+        liveListenerRef.off();
         liveListenerRef = null;
       }
       document.getElementById("adminPanelScreen").classList.add("hidden");
@@ -2235,21 +2200,16 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
 
     function mergeAllRecords(firebaseData) {
       const merged = { ...loadResultsFromLocalStore() };
-      const addRec = (id, rec) => {
-        if (!rec || typeof rec !== "object") return;
-        const keyId = rec.attemptId || id;
-        const cleanName = String(rec.name || rec.studentName || "Adsız").trim() || "Adsız";
-        merged[keyId] = { ...rec, attemptId: keyId, name: cleanName };
-      };
-      if (Array.isArray(firebaseData)) {
-        firebaseData.forEach((rec, i) => addRec("idx_" + i, rec));
-      } else if (firebaseData && typeof firebaseData === "object") {
+      if (firebaseData && typeof firebaseData === "object") {
         for (const [id, rec] of Object.entries(firebaseData)) {
-          addRec(id, rec);
+          if (rec && typeof rec === "object") {
+            const keyId = rec.attemptId || id;
+            merged[keyId] = { attemptId: keyId, ...rec };
+          }
         }
       }
       if (state.submitted && state.lastReport && state.lastReport.attemptId) {
-        addRec(state.lastReport.attemptId, state.lastReport);
+        merged[state.lastReport.attemptId] = state.lastReport;
       }
       return merged;
     }
@@ -2258,48 +2218,19 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
       if (!adminUnlocked) return;
       adminRecordsCache = mergeAllRecords({});
       renderAdminTable(adminRecordsCache);
-      const infoEl = document.getElementById("adminDbInfo");
-      if (infoEl) {
-        infoEl.textContent =
-          `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə${lastFirebaseError ? " | Xəta: " + lastFirebaseError : ""}`;
-      }
+      document.getElementById("adminDbInfo").textContent =
+        `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə${lastFirebaseError ? " (" + lastFirebaseError + ")" : ""}`;
 
-      if (!db) {
-        if (infoEl) infoEl.textContent += " | Firebase obyekt yaradılmadı";
-        return;
-      }
-
-      db.ref(DB_PATH).once("value")
-        .then((snap) => {
-          lastFirebaseError = "";
-          updateSyncBadge();
-          const val = snap && snap.exists() ? snap.val() : {};
-          adminRecordsCache = mergeAllRecords(val);
-          renderAdminTable(adminRecordsCache);
-          if (infoEl) infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (Firebase bağlıdır)`;
-        })
-        .catch((err) => {
-          lastFirebaseError = (err && (err.code || err.message)) ? String(err.code || err.message) : "Oxuma xətası";
-          updateSyncBadge();
-          if (infoEl) {
-            infoEl.textContent =
-              `Cəmi qeyd (yerli): ${Object.keys(adminRecordsCache).length} | Firebase oxuma xətası: ${lastFirebaseError}`;
-          }
-        });
-
-      if (liveListenerRef) liveListenerRef.off("value");
+      if (!db) return;
+      if (liveListenerRef) liveListenerRef.off();
       liveListenerRef = db.ref(DB_PATH);
       liveListenerRef.on("value", (snap) => {
         if (!adminUnlocked) return;
-        lastFirebaseError = "";
-        updateSyncBadge();
         const val = snap && snap.exists() ? snap.val() : {};
         adminRecordsCache = mergeAllRecords(val);
         renderAdminTable(adminRecordsCache);
-        if (infoEl) infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (canlı)`;
-      }, (err) => {
-        lastFirebaseError = (err && (err.code || err.message)) ? String(err.code || err.message) : "Dinləmə xətası";
-        updateSyncBadge();
+        document.getElementById("adminDbInfo").textContent =
+          `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə`;
       });
     }
 
@@ -2317,6 +2248,7 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
 
       list.forEach((r, idx) => {
         const tr = document.createElement("tr");
+        const safeId = String(r.attemptId || "");
         tr.innerHTML = `
           <td>${idx + 1}</td>
           <td>${escapeHtml(r.timestamp || "-")}</td>
@@ -2326,11 +2258,24 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
           <td class="badge-blank">${r.blankCount ?? 0}</td>
           <td><strong>${r.percent ?? 0}%</strong></td>
           <td>${escapeHtml(r.timeSpent || "-")}</td>
-          <td>
-            <button type="button" class="secondary small" onclick="window.showStudentDetail('${escapeHtml(r.attemptId)}', 'all')">Bax</button>
-            <button type="button" class="danger small" onclick="window.deleteStudentRecord('${escapeHtml(r.attemptId)}')">Sil</button>
-          </td>
+          <td class="actions-cell"></td>
         `;
+        const cell = tr.querySelector(".actions-cell");
+        const viewBtn = document.createElement("button");
+        viewBtn.type = "button";
+        viewBtn.className = "secondary small";
+        viewBtn.textContent = "Bax";
+        viewBtn.addEventListener("click", () => window.showStudentDetail(safeId, "all"));
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger small";
+        delBtn.style.marginLeft = "6px";
+        delBtn.textContent = "Sil";
+        delBtn.addEventListener("click", () => window.deleteStudentRecord(safeId));
+
+        cell.appendChild(viewBtn);
+        cell.appendChild(delBtn);
         tbody.appendChild(tr);
       });
     }
