@@ -2221,7 +2221,7 @@
       document.getElementById("adminDbInfo").textContent =
         `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə${lastFirebaseError ? " (" + lastFirebaseError + ")" : ""}`;
 
-      if (!db) return;
+      if (!db) { const info = document.getElementById("adminDbInfo"); if (info) info.textContent += " | Firebase SDK yüklənməyib (yalnız yerli nəticələr)"; return; }
       if (liveListenerRef) liveListenerRef.off();
       liveListenerRef = db.ref(DB_PATH);
       liveListenerRef.on("value", (snap) => {
