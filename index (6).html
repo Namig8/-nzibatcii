@@ -307,6 +307,7 @@
           <div id="adminDbInfo" style="color:var(--muted); font-size:0.85rem;"></div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="adminSyncNowBtn" type="button" class="secondary small">Hamısını Bazaya Göndər</button>
           <button id="adminRefreshBtn" type="button" class="secondary small">Yenilə</button>
           <button id="adminExportCsvBtn" type="button" class="secondary small">CSV Yüklə</button>
           <button id="adminClearAllBtn" type="button" class="danger small">Qeydləri Təmizlə</button>
@@ -2354,7 +2355,11 @@
     function logoutAdmin() {
       adminUnlocked = false;
       if (liveListenerRef && db) {
-        liveListenerRef.off();
+        if (Array.isArray(liveListenerRef)) {
+          liveListenerRef.forEach((r) => { try { r.off(); } catch (e) {} });
+        } else {
+          try { liveListenerRef.off(); } catch (e) {}
+        }
         liveListenerRef = null;
       }
       document.getElementById("adminPanelScreen").classList.add("hidden");
@@ -2429,30 +2434,51 @@
           }
         });
 
-      if (liveListenerRef) liveListenerRef.off();
-      liveListenerRef = db.ref(DB_PATH);
-      liveListenerRef.on(
-        "value",
-        (snap) => {
-          if (!adminUnlocked) return;
-          lastFirebaseError = "";
-          updateSyncBadge();
-          const val = snap && snap.exists() ? snap.val() : {};
-          adminRecordsCache = mergeAllRecords(val);
-          renderAdminTable(adminRecordsCache);
-          if (infoEl) {
-            infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (canlı)`;
+      if (Array.isArray(liveListenerRef)) {
+        liveListenerRef.forEach((refObj) => { try { refObj.off(); } catch (e) {} });
+      } else if (liveListenerRef) {
+        try { liveListenerRef.off(); } catch (e) {}
+      }
+
+      const liveStore = {};
+      liveListenerRef = READ_DB_PATHS.map((pathName) => {
+        const refObj = db.ref(pathName);
+        refObj.on(
+          "value",
+          (snap) => {
+            if (!adminUnlocked) return;
+            lastFirebaseError = "";
+            updateSyncBadge();
+            liveStore[pathName] = (snap && snap.exists() && typeof snap.val() === "object") ? snap.val() : {};
+            const combined = {};
+            for (const p of READ_DB_PATHS) {
+              const bucket = liveStore[p];
+              if (bucket && typeof bucket === "object") {
+                for (const [id, rec] of Object.entries(bucket)) {
+                  if (rec && typeof rec === "object") {
+                    const keyId = rec.attemptId || id;
+                    combined[keyId] = { attemptId: keyId, ...rec };
+                  }
+                }
+              }
+            }
+            adminRecordsCache = mergeAllRecords(combined);
+            renderAdminTable(adminRecordsCache);
+            if (infoEl) {
+              infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (canlı: exam_results_25122026 + exam_results)`;
+            }
+          },
+          (err) => {
+            const code = (err && (err.code || err.message)) ? String(err.code || err.message) : "PERMISSION_DENIED";
+            lastFirebaseError = code;
+            updateSyncBadge();
+            if (infoEl) {
+              infoEl.textContent = `Yerli: ${Object.keys(adminRecordsCache).length} | Firebase xətası: ${code}`;
+            }
           }
-        },
-        (err) => {
-          const code = (err && (err.code || err.message)) ? String(err.code || err.message) : "PERMISSION_DENIED";
-          lastFirebaseError = code;
-          updateSyncBadge();
-          if (infoEl) {
-            infoEl.textContent = `Yerli: ${Object.keys(adminRecordsCache).length} | Firebase xətası: ${code}`;
-          }
-        }
-      );
+        );
+        return refObj;
+      });
     }
 
     function renderAdminTable(dataObj) {
@@ -2530,7 +2556,7 @@
         delete store[attemptId];
         localStorage.setItem(RESULTS_STORE_KEY, JSON.stringify(store));
       } catch (e) {}
-      if (db) db.ref(DB_PATH + "/" + attemptId).remove().catch(() => {});
+      if (db) { READ_DB_PATHS.forEach((p) => db.ref(p + "/" + attemptId).remove().catch(() => {})); }
       renderAdminTable(adminRecordsCache);
     };
 
@@ -2539,7 +2565,7 @@
       if (!confirm("Bütün nəticələri silmək istədiyinizə əminsiniz?")) return;
       try { localStorage.removeItem(RESULTS_STORE_KEY); } catch (e) {}
       adminRecordsCache = {};
-      if (db) db.ref(DB_PATH).remove().catch(() => {});
+      if (db) { READ_DB_PATHS.forEach((p) => db.ref(p).remove().catch(() => {})); }
       renderAdminTable({});
     }
 
@@ -2574,6 +2600,14 @@
     document.getElementById("adminLoginBtn").addEventListener("click", submitAdminPassword);
     document.getElementById("adminCloseLoginBtn").addEventListener("click", closeAdminLogin);
     document.getElementById("adminLogoutBtn").addEventListener("click", logoutAdmin);
+    document.getElementById("adminSyncNowBtn").addEventListener("click", () => {
+      const notice = document.getElementById("adminNoticeBox");
+      if (notice) { notice.textContent = "Yerli/köhnə nəticələr Firebase-ə göndərilir..."; notice.classList.remove("hidden"); }
+      syncAllLocalResultsToFirebase().then(() => {
+        if (notice) { notice.textContent = "✔ Sinxronizasiya tamamlandı."; notice.classList.remove("hidden"); }
+        loadAdminResults();
+      });
+    });
     document.getElementById("adminRefreshBtn").addEventListener("click", loadAdminResults);
     document.getElementById("adminExportCsvBtn").addEventListener("click", exportAdminCsv);
     document.getElementById("adminClearAllBtn").addEventListener("click", clearAdminRecords);
