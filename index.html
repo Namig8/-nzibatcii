@@ -1658,12 +1658,16 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
         el.textContent = "Oflayn rejim — yerli yaddaş aktivdir";
         el.style.background = "#451a03";
         el.style.color = "#fcd34d";
+      } else if (lastFirebaseError) {
+        el.textContent = "Firebase xətası: " + lastFirebaseError;
+        el.style.background = "#450a0a";
+        el.style.color = "#fca5a5";
       } else if (state.pendingCloudSync) {
         el.textContent = "Buluda sinxronlaşdırılır...";
         el.style.background = "#172554";
         el.style.color = "#93c5fd";
       } else {
-        el.textContent = "Avtomatik yaddaş aktivdir";
+        el.textContent = "Avtomatik yaddaş və Firebase aktivdir";
         el.style.background = "#052e16";
         el.style.color = "#86efac";
       }
@@ -2049,6 +2053,7 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
 
     function pushReportToFirebase(report) {
       if (!report || !report.attemptId) return;
+      report.name = String(report.name || state.studentName || "Adsız").trim() || "Adsız";
       saveResultToLocalStore(report);
       if (!db) {
         lastFirebaseError = "Firebase bağlantısı qurulmayıb.";
@@ -2056,11 +2061,24 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
         saveLocalState();
         return;
       }
-      db.ref(DB_PATH + "/" + report.attemptId)
-        .set(report)
+      const payload = {
+        attemptId: report.attemptId,
+        timestamp: report.timestamp || new Date().toLocaleString("az-AZ"),
+        name: report.name,
+        correctCount: Number(report.correctCount || 0),
+        wrongCount: Number(report.wrongCount || 0),
+        blankCount: Number(report.blankCount || 0),
+        total: Number(report.total || QUESTIONS.length),
+        percent: String(report.percent ?? "0.0"),
+        timeSpent: String(report.timeSpent || "-"),
+        autoSubmittedByTimeout: Boolean(report.autoSubmittedByTimeout),
+        details: Array.isArray(report.details) ? report.details : []
+      };
+      db.ref(DB_PATH + "/" + payload.attemptId)
+        .set(payload)
         .then(() => {
           lastFirebaseError = "";
-          if (state.lastReport && state.lastReport.attemptId === report.attemptId) {
+          if (state.lastReport && state.lastReport.attemptId === payload.attemptId) {
             state.pendingCloudSync = false;
             saveLocalState();
           }
@@ -2068,9 +2086,13 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
         })
         .catch((err) => {
           lastFirebaseError = (err && (err.code || err.message)) ? String(err.code || err.message) : "Yazma xətası";
-          if (state.lastReport && state.lastReport.attemptId === report.attemptId) {
+          if (state.lastReport && state.lastReport.attemptId === payload.attemptId) {
             state.pendingCloudSync = true;
             saveLocalState();
+          }
+          if (adminUnlocked) {
+            const infoEl = document.getElementById("adminDbInfo");
+            if (infoEl) infoEl.textContent = "Firebase yazma xətası: " + lastFirebaseError;
           }
         });
     }
@@ -2213,16 +2235,21 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
 
     function mergeAllRecords(firebaseData) {
       const merged = { ...loadResultsFromLocalStore() };
-      if (firebaseData && typeof firebaseData === "object") {
+      const addRec = (id, rec) => {
+        if (!rec || typeof rec !== "object") return;
+        const keyId = rec.attemptId || id;
+        const cleanName = String(rec.name || rec.studentName || "Adsız").trim() || "Adsız";
+        merged[keyId] = { ...rec, attemptId: keyId, name: cleanName };
+      };
+      if (Array.isArray(firebaseData)) {
+        firebaseData.forEach((rec, i) => addRec("idx_" + i, rec));
+      } else if (firebaseData && typeof firebaseData === "object") {
         for (const [id, rec] of Object.entries(firebaseData)) {
-          if (rec && typeof rec === "object") {
-            const keyId = rec.attemptId || id;
-            merged[keyId] = { attemptId: keyId, ...rec };
-          }
+          addRec(id, rec);
         }
       }
       if (state.submitted && state.lastReport && state.lastReport.attemptId) {
-        merged[state.lastReport.attemptId] = state.lastReport;
+        addRec(state.lastReport.attemptId, state.lastReport);
       }
       return merged;
     }
@@ -2231,19 +2258,48 @@ e)Avadanlığın işləməsini idarə edən daxili proqram",
       if (!adminUnlocked) return;
       adminRecordsCache = mergeAllRecords({});
       renderAdminTable(adminRecordsCache);
-      document.getElementById("adminDbInfo").textContent =
-        `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə${lastFirebaseError ? " (" + lastFirebaseError + ")" : ""}`;
+      const infoEl = document.getElementById("adminDbInfo");
+      if (infoEl) {
+        infoEl.textContent =
+          `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə${lastFirebaseError ? " | Xəta: " + lastFirebaseError : ""}`;
+      }
 
-      if (!db) return;
+      if (!db) {
+        if (infoEl) infoEl.textContent += " | Firebase obyekt yaradılmadı";
+        return;
+      }
+
+      db.ref(DB_PATH).once("value")
+        .then((snap) => {
+          lastFirebaseError = "";
+          updateSyncBadge();
+          const val = snap && snap.exists() ? snap.val() : {};
+          adminRecordsCache = mergeAllRecords(val);
+          renderAdminTable(adminRecordsCache);
+          if (infoEl) infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (Firebase bağlıdır)`;
+        })
+        .catch((err) => {
+          lastFirebaseError = (err && (err.code || err.message)) ? String(err.code || err.message) : "Oxuma xətası";
+          updateSyncBadge();
+          if (infoEl) {
+            infoEl.textContent =
+              `Cəmi qeyd (yerli): ${Object.keys(adminRecordsCache).length} | Firebase oxuma xətası: ${lastFirebaseError}`;
+          }
+        });
+
       if (liveListenerRef) liveListenerRef.off("value");
       liveListenerRef = db.ref(DB_PATH);
       liveListenerRef.on("value", (snap) => {
         if (!adminUnlocked) return;
+        lastFirebaseError = "";
+        updateSyncBadge();
         const val = snap && snap.exists() ? snap.val() : {};
         adminRecordsCache = mergeAllRecords(val);
         renderAdminTable(adminRecordsCache);
-        document.getElementById("adminDbInfo").textContent =
-          `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə`;
+        if (infoEl) infoEl.textContent = `Cəmi qeyd: ${Object.keys(adminRecordsCache).length} nəticə (canlı)`;
+      }, (err) => {
+        lastFirebaseError = (err && (err.code || err.message)) ? String(err.code || err.message) : "Dinləmə xətası";
+        updateSyncBadge();
       });
     }
 
